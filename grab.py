@@ -88,6 +88,13 @@ def list_servers():
     return items, status, data
 
 
+def auth_alive():
+    """True when /auth/me still accepts the token, i.e. a 403 elsewhere is
+    a Cloudflare/WAF or upstream hiccup rather than an expired session."""
+    status, _ = api("GET", "/auth/me", timeout=20)
+    return status == 200
+
+
 def extract_net(obj):
     found = {}
 
@@ -186,8 +193,13 @@ def main():
             time.sleep(INTERVAL)
             continue
         if status in (401, 403):
+            if auth_alive():
+                if attempt % 10 == 1:
+                    log(f"attempt={attempt} GET servers -> HTTP {status}（/auth/me 200，判定为临时拦截，继续重试）")
+                time.sleep(INTERVAL)
+                continue
             if not auth_notified:
-                msg = f"Altare 会话已失效（GET servers -> HTTP {status}），接力无法继续。请在本机运行 altr login，再把新的 ALTARE_TOKEN 写回仓库 Secrets。"
+                msg = f"Altare 会话已失效（GET servers -> HTTP {status}，/auth/me 亦失败），接力无法继续。请在本机运行 altr login，再把新的 ALTARE_TOKEN 写回仓库 Secrets。"
                 summary(msg)
                 log(msg)
                 pushplus("Altare 令牌失效，需要重新登录", msg)
@@ -218,8 +230,13 @@ def main():
                 server_info = servers[0]
             break
         if code in (401, 403):
+            if auth_alive():
+                if attempt % 10 == 1:
+                    log(f"attempt={attempt} POST create -> HTTP {code}（/auth/me 200，判定为临时拦截，继续重试）")
+                time.sleep(INTERVAL)
+                continue
             if not auth_notified:
-                msg = f"Altare 会话已失效（POST create -> HTTP {code}），接力无法继续。请在本机运行 altr login，再把新的 ALTARE_TOKEN 写回仓库 Secrets。"
+                msg = f"Altare 会话已失效（POST create -> HTTP {code}，/auth/me 亦失败），接力无法继续。请在本机运行 altr login，再把新的 ALTARE_TOKEN 写回仓库 Secrets。"
                 summary(msg)
                 log(msg)
                 pushplus("Altare 令牌失效，需要重新登录", msg)
